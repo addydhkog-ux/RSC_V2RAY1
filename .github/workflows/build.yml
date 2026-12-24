@@ -3,6 +3,9 @@ name: Build RSC_V2 RAY
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -59,7 +62,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: RSC_V2_RAY-apk
-          path: src/V2rayNG/app/build/outputs/apk/**/*.apk
+      - name: Publish arm64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mapfile -t APKS < <(find src/V2rayNG/app/build/outputs/apk -name '*arm64-v8a*.apk')
+          gh release create "build-${{ github.run_number }}" "${APKS[@]}" --title "$APP_NAME" --notes "arm64 APK"
