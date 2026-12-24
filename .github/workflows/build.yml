@@ -1,1 +1,65 @@
-github.com/addydhkog-ux/RSC_V2RAY1/new/main
+name: Build RSC_V2 RAY
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      APP_NAME: "RSC_V2 RAY"
+      APP_ID: "com.rsc.v2ray"
+    steps:
+      - name: Get this repository (for logo.png)
+        uses: actions/checkout@v4
+
+      - name: Get v2rayNG source (latest release)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh api repos/2dust/v2rayNG/releases/latest --jq .tag_name)
+          git clone --branch "$TAG" --recurse-submodules https://github.com/2dust/v2rayNG.git src
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set app name, ID and logo
+        working-directory: src/V2rayNG/app
+        run: |
+          find src -name 'strings.xml' -exec sed -i -E "s#(<string name=\"app_name\"[^>]*>)[^<]*#\1${APP_NAME}#" {} +
+          sed -i "s/applicationId = \"com.v2ray.ang\"/applicationId = \"${APP_ID}\"/" build.gradle.kts
+          grep -rq "$APP_NAME" src/main/res || { echo "App name not changed"; exit 1; }
+          grep -q "$APP_ID" build.gradle.kts || { echo "App ID not changed"; exit 1; }
+          if [ -f "$GITHUB_WORKSPACE/logo.png" ]; then
+            mkdir -p src/main/res/drawable-nodpi
+            cp "$GITHUB_WORKSPACE/logo.png" src/main/res/drawable-nodpi/rsc_logo.png
+            sed -i -E 's#android:(icon|roundIcon)="[^"]*ic_launcher[^"]*"#android:\1="@drawable/rsc_logo"#g' src/main/AndroidManifest.xml
+          fi
+
+      - name: Build tunnel libraries
+        working-directory: src
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          bash compile-hevtun.sh
+          mkdir -p V2rayNG/app/libs
+          cp -r libs/* V2rayNG/app/libs/
+
+      - name: Download Xray core
+        working-directory: src
+        run: |
+          CORE=$(git -C AndroidLibXrayLite describe --tags --abbrev=0)
+          curl -fL -o V2rayNG/app/libs/libv2ray.aar \
+            "https://github.com/2dust/AndroidLibXrayLite/releases/download/$CORE/libv2ray.aar"
+
+      - name: Build APK
+        working-directory: src/V2rayNG
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RSC_V2_RAY-apk
+          path: src/V2rayNG/app/build/outputs/apk/**/*.apk
